@@ -1,0 +1,28 @@
+
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+
+metadata:
+  name: fintech-platform
+  namespace: argocd
+
+spec:
+  project: default
+
+  source:
+    repoURL: https://github.com/akashgm600-ux/fintech-platform.git
+    targetRevision: main
+    path: helm/fintech-platform
+
+    helm:
+      releaseName: fintech-platform
+      valueFiles:
+        - values-dev.yaml
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: fintech
+
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=false
