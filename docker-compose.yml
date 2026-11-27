@@ -1,44 +1,44 @@
 services:
-  # PostgreSQL Database
-  postgres:
-    image: postgres:17
-    container_name: fintech-postgres
+  db:
+    image: postgres:17-alpine
+    container_name: fintech-db
     restart: unless-stopped
-
     environment:
-      POSTGRES_DB: ${POSTGRES_DB}
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-    
-    ports:
-      - "5432:5432"
-    
+      POSTGRES_DB: ${POSTGRES_DB:-fintech_db}
+      POSTGRES_USER: ${POSTGRES_USER:-fintech_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     volumes:
       - postgres_data:/var/lib/postgresql/data
-    
     healthcheck:
-      test: ["CMD-SHELL","pg_isready -U fintech_user -d fintech_db"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build: ./backend
+    container_name: fintech-backend
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-fintech_user}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-fintech_db}
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 10s
       timeout: 5s
       retries: 5
 
-    # FastAPI Application
-  api:
-    build:
-      context: .
-      dockerfile: Dockerfile
-
-    container_name: fintech-api
+  frontend:
+    build: ./frontend
+    container_name: fintech-frontend
     restart: unless-stopped
-
     ports:
-      - "8000:8000"
-
-    environment:
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
-
+      - "8080:80"
     depends_on:
-      postgres:
+      backend:
         condition: service_healthy
+
 volumes:
-    postgres_data:
+  postgres_data:
