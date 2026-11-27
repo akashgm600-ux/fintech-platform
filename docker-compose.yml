@@ -35,7 +35,7 @@ services:
     container_name: fintech-frontend
     restart: unless-stopped
     ports:
-      - "8080:80"
+      - "8081:80"
     depends_on:
       backend:
         condition: service_healthy
