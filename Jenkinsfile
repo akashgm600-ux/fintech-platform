@@ -22,21 +22,21 @@ pipeline {
         stage('Validate Docker Compose') {
             steps {
                 echo 'Validating Docker Compose configuration...'
-                bat 'docker compose config --quiet'
+                sh 'docker compose config --quiet'
             }
         }
 
         stage('Build Backend Image') {
             steps {
                 echo 'Building backend Docker image...'
-                bat 'docker compose build backend'
+                sh 'docker compose build backend'
             }
         }
 
         stage('Build Frontend Image') {
             steps {
                 echo 'Building frontend Docker image...'
-                bat 'docker compose build frontend'
+                sh 'docker compose build frontend'
             }
         }
 
@@ -55,6 +55,7 @@ pipeline {
         failure {
             echo 'FAILURE: Check the Jenkins console output.'
         }
+
 
         always {
             echo 'CI pipeline execution finished.'
