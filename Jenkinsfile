@@ -103,22 +103,34 @@ pipeline {
             steps {
                 echo 'Running backend unit tests...'
 
+               
                 sh '''
                     set -eu
 
                     mkdir -p backend/test-results
 
+                    JENKINS_UID=$(id -u)
+                    JENKINS_GID=$(id -g)
+
                     docker run --rm \
+                        --user "${JENKINS_UID}:${JENKINS_GID}" \
+                        -e HOME=/tmp \
+                        -e PYTHONPATH=/app \
                         -v "$WORKSPACE/backend:/app" \
                         -w /app \
                         python:3.12-slim \
-                        sh -c "
-                            pip install --no-cache-dir \
-                                -r requirements.txt \
-                                -r requirements-dev.txt &&
-                            pytest -v \
-                                --junitxml=test-results/pytest-results.xml
-                        "
+                    sh -c '
+                        set -eu
+
+                        python -m pip install \
+                            --user \
+                            --no-cache-dir \
+                            -r requirements.txt \
+                            -r requirements-dev.txt
+
+                        python -m pytest -v \
+                            --junitxml=test-results/pytest-results.xml
+                    '
                 '''
             }
 
