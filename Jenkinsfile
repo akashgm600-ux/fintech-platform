@@ -41,6 +41,9 @@ pipeline {
 
         stage('Identify Source Version') {
             steps {
+
+                echo 'starting identifying...'
+                
                 script {
                     env.GIT_COMMIT_SHA = sh(
                         script: 'git rev-parse HEAD',
