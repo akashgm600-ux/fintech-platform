@@ -1,64 +1,381 @@
 
 pipeline {
+
     agent any
 
     options {
         timestamps()
+        disableConcurrentBuilds()
+        skipDefaultCheckout()
+        timeout(time: 60, unit: 'MINUTES')
+        buildDiscarder(logRotator(
+            numToKeepStr: '20',
+            artifactNumToKeepStr: '10'
+        ))
     }
 
     environment {
         APP_NAME = 'fintech-platform'
+
+        POSTGRES_PASSWORD = credentials('postgres-ci-password')
+
+        COMPOSE_PROJECT_NAME = "fintech-ci-${BUILD_NUMBER}"
+
+        FRONTEND_PORT = '18081'
     }
 
     stages {
 
+        // 1. CHECKOUT
+
         stage('Checkout') {
             steps {
                 echo 'Checking out source code...'
+
+                deleteDir()
                 checkout scm
             }
         }
 
-        stage('Validate Docker Compose') {
+        // 2. SOURCE IDENTIFICATION
+
+        stage('Identify Source Version') {
             steps {
-                echo 'Validating Docker Compose configuration...'
-                sh 'docker compose config --quiet'
+                script {
+                    env.GIT_COMMIT_SHA = sh(
+                        script: 'git rev-parse HEAD',
+                        returnStdout: true
+                    ).trim()
+
+                    env.IMAGE_TAG = env.GIT_COMMIT_SHA.take(12)
+
+                    env.BACKEND_IMAGE =
+                        "${env.APP_NAME}-backend:${env.IMAGE_TAG}"
+
+                    env.FRONTEND_IMAGE =
+                        "${env.APP_NAME}-frontend:${env.IMAGE_TAG}"
+                }
+
+                echo "Application: ${env.APP_NAME}"
+                echo "Commit: ${env.GIT_COMMIT_SHA}"
+                echo "Image tag: ${env.IMAGE_TAG}"
             }
         }
 
-        stage('Build Backend Image') {
+        // 3. PREFLIGHT VALIDATION
+
+        stage('Preflight Validation') {
             steps {
-                echo 'Building backend Docker image...'
-                sh 'docker compose build backend'
+                echo 'Validating CI environment...'
+
+                sh '''
+                    set -eu
+
+                    echo "Checking operating system..."
+                    uname -a
+
+                    echo "Checking Git..."
+                    git --version
+
+                    echo "Checking Docker..."
+                    docker --version
+
+                    echo "Checking Docker Compose..."
+                    docker compose version
+
+                    echo "Checking Docker daemon..."
+                    docker info > /dev/null
+
+                    echo "Checking Trivy..."
+                    trivy --version
+
+                    echo "Preflight validation successful."
+                '''
             }
         }
 
-        stage('Build Frontend Image') {
+        // 4. BACKEND UNIT TESTS
+
+        stage('Backend Unit Tests') {
             steps {
-                echo 'Building frontend Docker image...'
-                sh 'docker compose build frontend'
+                echo 'Running backend unit tests...'
+
+                sh '''
+                    set -eu
+
+                    mkdir -p backend/test-results
+
+                    docker run --rm \
+                        -v "$WORKSPACE/backend:/app" \
+                        -w /app \
+                        python:3.12-slim \
+                        sh -c "
+                            pip install --no-cache-dir \
+                                -r requirements.txt \
+                                -r requirements-dev.txt &&
+                            pytest -v \
+                                --junitxml=test-results/pytest-results.xml
+                        "
+                '''
+            }
+
+            post {
+                always {
+                    junit(
+                        testResults: 'backend/test-results/pytest-results.xml',
+                        allowEmptyResults: true
+                    )
+                }
             }
         }
 
-        stage('CI Completed') {
+        // 5. SONARQUBE ANALYSIS
+
+        stage('SonarQube Code Analysis') {
             steps {
-                echo 'FinTech CI pipeline completed successfully!'
+                echo 'Running SonarQube analysis...'
+
+                script {
+                    def scannerHome = tool 'SonarScanner'
+
+                    withSonarQubeEnv('SonarQube-Server') {
+                        sh """
+                            "${scannerHome}/bin/sonar-scanner" \
+                                -Dsonar.projectKey=fintech-platform \
+                                -Dsonar.projectName="FinTech Platform" \
+                                -Dsonar.sources=backend/app,frontend/src \
+                                -Dsonar.tests=backend/tests \
+                                -Dsonar.test.inclusions=backend/tests/**/*.py \
+                                -Dsonar.sourceEncoding=UTF-8 \
+                                -Dsonar.python.version=3.12
+                        """
+                    }
+                }
+            }
+        }
+
+        // 6. SONARQUBE QUALITY GATE
+
+        stage('SonarQube Quality Gate') {
+            steps {
+                echo 'Waiting for SonarQube Quality Gate...'
+
+                timeout(time: 5, unit: 'MINUTES') {
+                    waitForQualityGate abortPipeline: true
+                }
+            }
+        }
+
+        // 7. TRIVY FILESYSTEM SCAN
+
+        stage('Trivy Filesystem Security Scan') {
+            steps {
+                echo 'Scanning source code and dependencies...'
+
+                sh '''
+                    set -eu
+
+                    trivy fs \
+                        --scanners vuln,misconfig,secret \
+                        --severity HIGH,CRITICAL \
+                        --format json \
+                        --output trivy-fs-report.json \
+                        --exit-code 1 \
+                        .
+                '''
+            }
+        }
+
+        // 8. DOCKER IMAGE BUILD
+
+        stage('Docker Image Build') {
+            steps {
+                echo 'Building backend and frontend images...'
+
+                sh '''
+                    set -eu
+
+                    docker build --pull \
+                        -t "$BACKEND_IMAGE" \
+                        ./backend
+
+                    docker build --pull \
+                        -t "$FRONTEND_IMAGE" \
+                        ./frontend
+
+                    echo "Docker images built successfully."
+
+                    docker image inspect "$BACKEND_IMAGE" > /dev/null
+                    docker image inspect "$FRONTEND_IMAGE" > /dev/null
+                '''
+            }
+        }
+
+        // 9. TRIVY IMAGE SCAN
+
+        stage('Trivy Container Image Scan') {
+            steps {
+                echo 'Scanning backend image...'
+
+                sh '''
+                    set -eu
+
+                    trivy image \
+                        --scanners vuln \
+                        --severity HIGH,CRITICAL \
+                        --format json \
+                        --output trivy-backend-report.json \
+                        --exit-code 1 \
+                        "$BACKEND_IMAGE"
+
+                    echo "Scanning frontend image..."
+
+                    trivy image \
+                        --scanners vuln \
+                        --severity HIGH,CRITICAL \
+                        --format json \
+                        --output trivy-frontend-report.json \
+                        --exit-code 1 \
+                        "$FRONTEND_IMAGE"
+                '''
+            }
+        }
+
+        // 10. INTEGRATION TESTING
+
+        stage('Docker Compose Integration Test') {
+            steps {
+                echo 'Validating Compose configuration...'
+
+                sh '''
+                    set -eu
+
+                    docker compose \
+                        --project-name "$COMPOSE_PROJECT_NAME" \
+                        config --quiet
+
+                    echo "Starting application stack..."
+
+                    docker compose \
+                        --project-name "$COMPOSE_PROJECT_NAME" \
+                        up -d --no-build \
+                        --wait \
+                        --wait-timeout 120
+
+                    echo "Checking service status..."
+
+                    docker compose \
+                        --project-name "$COMPOSE_PROJECT_NAME" \
+                        ps
+
+                    echo "Checking PostgreSQL..."
+
+                    docker compose \
+                        --project-name "$COMPOSE_PROJECT_NAME" \
+                        exec -T db \
+                        pg_isready \
+                        -U "${POSTGRES_USER:-fintech_user}" \
+                        -d "${POSTGRES_DB:-fintech_db}"
+
+                    echo "Checking backend health..."
+
+                    docker compose \
+                        --project-name "$COMPOSE_PROJECT_NAME" \
+                        exec -T backend \
+                        python -c \
+                        'import urllib.request; print(urllib.request.urlopen("http://localhost:8000/health").status)'
+
+                    echo "Checking frontend Nginx..."
+
+                    docker compose \
+                        --project-name "$COMPOSE_PROJECT_NAME" \
+                        exec -T frontend nginx -t
+
+                    echo "Checking frontend HTTP response..."
+
+                    docker run --rm \
+                        --network "${COMPOSE_PROJECT_NAME}_default" \
+                        curlimages/curl:8.12.1 \
+                        -fsS http://frontend/
+
+                    echo "Integration tests completed successfully."
+                '''
+            }
+        }
+
+        // 11. BUILD SUMMARY
+
+        stage('Build Summary') {
+            steps {
+                echo 'CI pipeline completed successfully.'
+
+                echo "Application: ${env.APP_NAME}"
+                echo "Git commit: ${env.GIT_COMMIT_SHA}"
+                echo "Backend image: ${env.BACKEND_IMAGE}"
+                echo "Frontend image: ${env.FRONTEND_IMAGE}"
             }
         }
     }
 
+    // POST BUILD ACTIONS
+
     post {
+
         success {
-            echo 'SUCCESS: Application images built successfully.'
+            echo 'SUCCESS: All CI and security gates passed.'
         }
 
         failure {
-            echo 'FAILURE: Check the Jenkins console output.'
+            echo 'FAILURE: CI pipeline failed. Check the failed stage.'
         }
 
-
         always {
-            echo 'CI pipeline execution finished.'
+
+            echo 'Collecting diagnostic information...'
+
+            script {
+
+                if (fileExists('docker-compose.yml')) {
+
+                    if (currentBuild.currentResult != 'SUCCESS') {
+
+                        sh(
+                            script: '''
+                                docker compose \
+                                    --project-name "$COMPOSE_PROJECT_NAME" \
+                                    ps
+
+                                docker compose \
+                                    --project-name "$COMPOSE_PROJECT_NAME" \
+                                    logs --no-color
+                            ''',
+                            returnStatus: true
+                        )
+                    }
+
+                    echo 'Cleaning CI Docker resources...'
+
+                    int cleanupStatus = sh(
+                        script: '''
+                            docker compose \
+                                --project-name "$COMPOSE_PROJECT_NAME" \
+                                down --remove-orphans
+                        ''',
+                        returnStatus: true
+                    )
+
+                    if (cleanupStatus != 0) {
+                        echo 'WARNING: Docker Compose cleanup failed.'
+                    }
+                }
+            }
+
+            archiveArtifacts(
+                artifacts: 'trivy-*-report.json',
+                allowEmptyArchive: true
+            )
+
+            echo 'Post-build actions completed.'
         }
     }
 }
