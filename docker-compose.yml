@@ -45,10 +45,11 @@ services:
       context: ./frontend
     restart: unless-stopped
     ports:
-      - "${FRONTEND_PORT:-8081}:80"
+      - "${FRONTEND_PORT:-18081}:8080"
     depends_on:
       backend:
         condition: service_healthy
+      
 
 volumes:
   postgres_data:
