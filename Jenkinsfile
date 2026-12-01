@@ -90,7 +90,7 @@ pipeline {
                     docker info > /dev/null
 
                     echo "Checking Trivy..."
-                    trivy --version
+                    docker run --rm aquasec/trivy:0.76.2 --version
 
                     echo "Preflight validation successful."
                 '''
@@ -176,16 +176,18 @@ pipeline {
                 echo 'Scanning source code and dependencies...'
 
                 sh '''
-                    set -eu
-
-                    trivy fs \
-                        --scanners vuln,misconfig,secret \
-                        --severity HIGH,CRITICAL \
-                        --format json \
-                        --output trivy-fs-report.json \
-                        --exit-code 1 \
-                        .
-                '''
+                    docker run --rm \
+                    -v "$WORKSPACE:/workspace" \
+                    -v trivy-cache:/root/.cache/ \
+                    aquasec/trivy:0.76.2 \
+                    fs \
+                    --scanners vuln,misconfig,secret \
+                    --severity HIGH,CRITICAL \
+                    --exit-code 1 \
+                    --format json \
+                    --output /workspace/trivy-fs-report.json \
+                    /workspace
+                    '''
             }
         }
 
