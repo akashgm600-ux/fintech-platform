@@ -103,23 +103,26 @@ pipeline {
             steps {
                 echo 'Running backend unit tests...'
 
+                
                 sh '''
                     set -eu
 
                     mkdir -p backend/test-results
 
                     docker run --rm \
-                        -v "$WORKSPACE/backend:/app" \
-                        -w /app \
-                        python:3.12-slim \
-                        sh -c "
-                            pip install --no-cache-dir \
-                                -r requirements.txt \
-                                -r requirements-dev.txt &&
-                            pytest -v \
-                                --junitxml=test-results/pytest-results.xml
-                        "
+                    -v "$WORKSPACE/backend:/app" \
+                    -w /app \
+                    python:3.12-slim \
+                    sh -c "
+                    pip install --no-cache-dir \
+                    -r requirements.txt \
+                    -r requirements-dev.txt &&
+                    export PYTHONPATH=/app &&
+                    pytest -v \
+                        --junitxml=test-results/pytest-results.xml
+                    "
                 '''
+
             }
 
             post {
