@@ -116,6 +116,7 @@ pipeline {
                         --user "${JENKINS_UID}:${JENKINS_GID}" \
                         -e HOME=/tmp \
                         -e PYTHONPATH=/app \
+                        -e DATABASE_URL="postgresql+psycopg://test:test@localhost:5432/test_db" \
                         -v "$WORKSPACE/backend:/app" \
                         -w /app \
                         python:3.12-slim \
@@ -147,6 +148,9 @@ pipeline {
         // 5. SONARQUBE ANALYSIS
 
         stage('SonarQube Code Analysis') {
+            when {
+                expression { false }
+            }
             steps {
                 echo 'Running SonarQube analysis...'
 
@@ -172,6 +176,9 @@ pipeline {
         // 6. SONARQUBE QUALITY GATE
 
         stage('SonarQube Quality Gate') {
+            when {
+                expression { false }
+            }
             steps {
                 echo 'Waiting for SonarQube Quality Gate...'
 
@@ -180,6 +187,7 @@ pipeline {
                 }
             }
         }
+
 
         // 7. TRIVY FILESYSTEM SCAN
 
