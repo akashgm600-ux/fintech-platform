@@ -22,6 +22,8 @@ pipeline {
         COMPOSE_PROJECT_NAME = "fintech-ci-${BUILD_NUMBER}"
 
         FRONTEND_PORT = '18081'
+
+        TRIVY_IMAGE = 'aquasec/trivy:0.76.2'
     }
 
     stages {
@@ -52,11 +54,9 @@ pipeline {
 
                     env.IMAGE_TAG = env.GIT_COMMIT_SHA.take(12)
 
-                    env.BACKEND_IMAGE =
-                        "${env.APP_NAME}-backend:${env.IMAGE_TAG}"
+                    env.BACKEND_IMAGE = "${env.APP_NAME}-backend:${env.IMAGE_TAG}"
 
-                    env.FRONTEND_IMAGE =
-                        "${env.APP_NAME}-frontend:${env.IMAGE_TAG}"
+                    env.FRONTEND_IMAGE = "${env.APP_NAME}-frontend:${env.IMAGE_TAG}"
                 }
 
                 echo "Application: ${env.APP_NAME}"
@@ -90,7 +90,7 @@ pipeline {
                     docker info > /dev/null
 
                     echo "Checking Trivy..."
-                    docker run --rm aquasec/trivy:0.76.2 --version
+                    docker run --rm "$TRIVY_IMAGE" --version
 
                     echo "Preflight validation successful."
                 '''
@@ -196,17 +196,19 @@ pipeline {
                 echo 'Scanning source code and dependencies...'
 
                 sh '''
+                    set -eu
+
                     docker run --rm \
-                    -v "$WORKSPACE:/workspace" \
-                    -v trivy-cache:/root/.cache/ \
-                    aquasec/trivy:0.76.2 \
-                    fs \
-                    --scanners vuln,misconfig,secret \
-                    --severity HIGH,CRITICAL \
-                    --exit-code 1 \
-                    --format json \
-                    --output /workspace/trivy-fs-report.json \
-                    /workspace
+                        -v "$WORKSPACE:/workspace" \
+                        -v trivy-cache:/root/.cache/ \
+                        "$TRIVY_IMAGE" \
+                        fs \
+                        --scanners vuln,misconfig,secret \
+                        --severity HIGH,CRITICAL \
+                        --exit-code 1 \
+                        --format json \
+                        --output /workspace/trivy-fs-report.json \
+                        /workspace
                 '''
             }
         }
@@ -240,26 +242,38 @@ pipeline {
 
         stage('Trivy Container Image Scan') {
             steps {
-                echo 'Scanning backend image...'
+                echo 'Scanning backend and frontend images...'
 
                 sh '''
                     set -eu
 
-                    trivy image \
+                    echo "Scanning backend image..."
+
+                    docker run --rm \
+                        -v /var/run/docker.sock:/var/run/docker.sock \
+                        -v "$WORKSPACE:/workspace" \
+                        -v trivy-cache:/root/.cache/ \
+                        "$TRIVY_IMAGE" \
+                        image \
                         --scanners vuln \
                         --severity HIGH,CRITICAL \
                         --format json \
-                        --output trivy-backend-report.json \
+                        --output /workspace/trivy-backend-report.json \
                         --exit-code 1 \
                         "$BACKEND_IMAGE"
 
                     echo "Scanning frontend image..."
 
-                    trivy image \
+                    docker run --rm \
+                        -v /var/run/docker.sock:/var/run/docker.sock \
+                        -v "$WORKSPACE:/workspace" \
+                        -v trivy-cache:/root/.cache/ \
+                        "$TRIVY_IMAGE" \
+                        image \
                         --scanners vuln \
                         --severity HIGH,CRITICAL \
                         --format json \
-                        --output trivy-frontend-report.json \
+                        --output /workspace/trivy-frontend-report.json \
                         --exit-code 1 \
                         "$FRONTEND_IMAGE"
                 '''
@@ -310,6 +324,14 @@ pipeline {
                         python -c \
                         'import urllib.request; print(urllib.request.urlopen("http://localhost:8000/health").status)'
 
+                    echo "Checking backend readiness..."
+
+                    docker compose \
+                        --project-name "$COMPOSE_PROJECT_NAME" \
+                        exec -T backend \
+                        python -c \
+                        'import urllib.request; print(urllib.request.urlopen("http://localhost:8000/ready").status)'
+
                     echo "Checking frontend Nginx..."
 
                     docker compose \
@@ -321,7 +343,14 @@ pipeline {
                     docker run --rm \
                         --network "${COMPOSE_PROJECT_NAME}_default" \
                         curlimages/curl:8.12.1 \
-                        -fsS http://frontend/
+                        -fsS http://frontend:8080/
+
+                    echo "Checking frontend -> backend proxy..."
+
+                    docker run --rm \
+                        --network "${COMPOSE_PROJECT_NAME}_default" \
+                        curlimages/curl:8.12.1 \
+                        -fsS http://frontend:8080/health
 
                     echo "Integration tests completed successfully."
                 '''
@@ -384,7 +413,7 @@ pipeline {
                         script: '''
                             docker compose \
                                 --project-name "$COMPOSE_PROJECT_NAME" \
-                                down --remove-orphans
+                                down -v --remove-orphans
                         ''',
                         returnStatus: true
                     )

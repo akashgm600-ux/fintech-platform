@@ -19,7 +19,7 @@ services:
       start_period: 5s
 
   backend:
-    image: fintech-backend:${IMAGE_TAG:-local}
+    image: ${BACKEND_IMAGE:-fintech-backend:${IMAGE_TAG:-local}}
     build:
       context: ./backend
     restart: unless-stopped
@@ -40,12 +40,12 @@ services:
       start_period: 15s
 
   frontend:
-    image: fintech-frontend:${IMAGE_TAG:-local}
+    image: ${FRONTEND_IMAGE:-fintech-frontend:${IMAGE_TAG:-local}}
     build:
       context: ./frontend
     restart: unless-stopped
     ports:
-      - "${FRONTEND_PORT:-8081}:80"
+      - "${FRONTEND_PORT:-8081}:8080"
     depends_on:
       backend:
         condition: service_healthy
