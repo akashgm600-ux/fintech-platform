@@ -24,6 +24,10 @@ pipeline {
         FRONTEND_PORT = '18081'
 
         TRIVY_IMAGE = 'aquasec/trivy:0.76.2'
+
+        ECR_REGISTRY = 'public.ecr.aws'
+
+        ECR_REPOSITORY = 'public.ecr.aws/e1f6u2p1/fintech-platform-api'
     }
 
     stages {
@@ -35,7 +39,10 @@ pipeline {
                 echo 'Checking out source code...'
 
                 deleteDir()
-                checkout scm
+                script {
+                    def scmVars = checkout scm
+                    env.GIT_BRANCH = scmVars?.GIT_BRANCH ?: ''
+                }
             }
         }
 
@@ -375,7 +382,52 @@ pipeline {
             }
         }
 
-        // 11. BUILD SUMMARY
+        // 11. PUSH TO AWS ECR
+
+        stage('Push to AWS ECR') {
+            when {
+                expression {
+                    env.BRANCH_NAME == 'main' ||
+                    env.GIT_BRANCH == 'main' ||
+                    env.GIT_BRANCH == 'origin/main'
+                }
+            }
+            steps {
+                echo "Pushing images to ${env.ECR_REPOSITORY}..."
+
+                withCredentials([
+                    string(credentialsId: 'aws-access-key-id', variable: 'AWS_ACCESS_KEY_ID'),
+                    string(credentialsId: 'aws-secret-access-key', variable: 'AWS_SECRET_ACCESS_KEY')
+                ]) {
+                    sh '''
+                        set -eu
+
+                        DOCKER_CONFIG="$(mktemp -d)"
+                        export DOCKER_CONFIG
+                        trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+
+                        docker run --rm \
+                            -e AWS_ACCESS_KEY_ID \
+                            -e AWS_SECRET_ACCESS_KEY \
+                            amazon/aws-cli \
+                            ecr-public get-login-password --region us-east-1 | \
+                            docker login --username AWS --password-stdin "$ECR_REGISTRY"
+
+                        for tag in "backend-${IMAGE_TAG}" "backend-latest"; do
+                            docker tag "$BACKEND_IMAGE" "${ECR_REPOSITORY}:${tag}"
+                            docker push "${ECR_REPOSITORY}:${tag}"
+                        done
+
+                        for tag in "frontend-${IMAGE_TAG}" "frontend-latest"; do
+                            docker tag "$FRONTEND_IMAGE" "${ECR_REPOSITORY}:${tag}"
+                            docker push "${ECR_REPOSITORY}:${tag}"
+                        done
+                    '''
+                }
+            }
+        }
+
+        // 12. BUILD SUMMARY
 
         stage('Build Summary') {
             steps {
@@ -385,6 +437,13 @@ pipeline {
                 echo "Git commit: ${env.GIT_COMMIT_SHA}"
                 echo "Backend image: ${env.BACKEND_IMAGE}"
                 echo "Frontend image: ${env.FRONTEND_IMAGE}"
+
+                script {
+                    if (env.BRANCH_NAME == 'main' || env.GIT_BRANCH == 'main' || env.GIT_BRANCH == 'origin/main') {
+                        echo "ECR backend tags: ${env.ECR_REPOSITORY}:backend-${env.IMAGE_TAG}, ${env.ECR_REPOSITORY}:backend-latest"
+                        echo "ECR frontend tags: ${env.ECR_REPOSITORY}:frontend-${env.IMAGE_TAG}, ${env.ECR_REPOSITORY}:frontend-latest"
+                    }
+                }
             }
         }
     }

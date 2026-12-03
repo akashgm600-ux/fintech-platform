@@ -46,10 +46,14 @@ curl -X POST http://localhost:8081/api/transactions -H "Content-Type: applicatio
 3. Backend unit tests (`pytest` inside `python:3.12-slim` with JUnit XML reporting).
 4. Trivy filesystem and container image security scans (`HIGH`, `CRITICAL`).
 5. Docker Compose integration tests on isolated project `fintech-ci-<build>` (host port `18081` → container `8080`), verifying PostgreSQL, backend `/health` & `/ready`, Nginx config, and frontend proxy responses.
-6. Ephemeral Compose stack & volume cleanup (`down -v --remove-orphans`) and Trivy JSON report archiving.
+6. On `main`, authenticates to Amazon ECR Public (`public.ecr.aws`) via `amazon/aws-cli` and pushes `backend-<sha>`, `backend-latest`, `frontend-<sha>`, and `frontend-latest` to `public.ecr.aws/e1f6u2p1/fintech-platform-api`.
+7. Ephemeral Compose stack & volume cleanup (`down -v --remove-orphans`) and Trivy JSON report archiving.
 
 ### Jenkins Prerequisites
-- A Jenkins **Secret text** credential with ID `postgres-ci-password`.
+- Jenkins **Secret text** credentials with IDs:
+  - `postgres-ci-password`
+  - `aws-access-key-id` (IAM user with `ecr-public:*` / `sts:GetServiceBearerToken` push permissions)
+  - `aws-secret-access-key`
 - A Linux/Docker-capable Jenkins agent with Docker, Docker Compose v2, and access to `/var/run/docker.sock`.
 - *(Optional)* SonarQube stages are currently disabled in `Jenkinsfile`; `docker-compose.tools.yml` is available to run a local SonarQube server on port `9000` if you enable them.
 
