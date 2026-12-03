@@ -259,6 +259,15 @@ pipeline {
                         --severity HIGH,CRITICAL \
                         --format json \
                         --output /workspace/trivy-backend-report.json \
+                        "$BACKEND_IMAGE"
+
+                    docker run --rm \
+                        -v /var/run/docker.sock:/var/run/docker.sock \
+                        -v trivy-cache:/root/.cache/ \
+                        "$TRIVY_IMAGE" \
+                        image \
+                        --scanners vuln \
+                        --severity HIGH,CRITICAL \
                         --exit-code 1 \
                         "$BACKEND_IMAGE"
 
@@ -274,6 +283,15 @@ pipeline {
                         --severity HIGH,CRITICAL \
                         --format json \
                         --output /workspace/trivy-frontend-report.json \
+                        "$FRONTEND_IMAGE"
+
+                    docker run --rm \
+                        -v /var/run/docker.sock:/var/run/docker.sock \
+                        -v trivy-cache:/root/.cache/ \
+                        "$TRIVY_IMAGE" \
+                        image \
+                        --scanners vuln \
+                        --severity HIGH,CRITICAL \
                         --exit-code 1 \
                         "$FRONTEND_IMAGE"
                 '''
