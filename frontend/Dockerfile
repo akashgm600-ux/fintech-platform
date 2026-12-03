@@ -17,4 +17,4 @@ COPY --from=build /app/dist /usr/share/nginx/html
 
 USER nginx
 
-EXPOSE 8080
+EXPOSE 80
