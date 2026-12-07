@@ -13,3 +13,7 @@ dist/
 
 # IDE
 .vscode/
+
+# Local Kubernetes secrets
+deployment/kubernetes/overlays/*/.env.secret
+deployment/kubernetes/overlays/*/.env.secret.*

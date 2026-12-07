@@ -1,0 +1,21 @@
+
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - backend/deployment.yaml
+  - backend/service.yaml
+  - frontend/deployment.yaml
+  - frontend/service.yaml
+  - postgres/pvc.yaml
+  - postgres/service.yaml
+  - postgres/statefulset.yaml
+  - redis/deployment.yaml
+  - redis/service.yaml
+  - networking/ingress.yaml
+  - security/limit-range.yaml
+  - security/network-policies.yaml
+  - security/allow-dns.yaml
+  - security/service-account.yaml
+#  - security/external-secret.yaml
+#  - security/secret-store.yaml

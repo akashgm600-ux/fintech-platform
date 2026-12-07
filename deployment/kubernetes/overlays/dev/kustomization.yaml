@@ -1,0 +1,39 @@
+
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: fintech-dev
+
+resources:
+  - ../../base
+  - namespace.yaml
+  - resource-quota.yaml
+
+images:
+  - name: fintech-backend
+    newName: public.ecr.aws/e1f6u2p1/fintech-platform-api
+    newTag: backend-008dcf12006d
+
+  - name: fintech-frontend
+    newName: public.ecr.aws/e1f6u2p1/fintech-platform-api
+    newTag: frontend-008dcf12006d
+
+replicas:
+  - name: backend
+    count: 1
+  - name: frontend
+    count: 1
+  - name: redis
+    count: 1
+  - name: postgres
+    count: 1
+
+labels:
+  - pairs:
+      environment: dev
+    includeSelectors: false
+    includeTemplates: true
+
+patches:
+  - path: ingress-patch.yaml
+

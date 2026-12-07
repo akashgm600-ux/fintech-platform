@@ -1,0 +1,21 @@
+
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: fintech-prod
+  namespace: argocd
+spec:
+  project: fintech-project
+
+  source:
+    repoURL: https://github.com/akashgm600-ux/fintech-platform.git
+    targetRevision: main
+    path: deployment/kubernetes/overlays/prod
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: fintech-prod
+
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=true

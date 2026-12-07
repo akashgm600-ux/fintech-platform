@@ -1,0 +1,33 @@
+
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: fintech-dev
+  namespace: argocd
+spec:
+  project: fintech-project
+
+  source:
+    repoURL: https://github.com/akashgm600-ux/fintech-platform.git
+    targetRevision: main
+    path: deployment/kubernetes/overlays/dev
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: fintech-dev
+
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+
+    syncOptions:
+      - CreateNamespace=true
+      - PruneLast=true
+
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m

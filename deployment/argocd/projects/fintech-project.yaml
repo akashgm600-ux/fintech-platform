@@ -1,0 +1,27 @@
+
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: fintech-project
+  namespace: argocd
+spec:
+  description: FinTech Platform GitOps Project
+
+  sourceRepos:
+    - https://github.com/akashgm600-ux/fintech-platform.git
+
+  destinations:
+    - namespace: fintech-dev
+      server: https://kubernetes.default.svc
+    - namespace: fintech-qa
+      server: https://kubernetes.default.svc
+    - namespace: fintech-prod
+      server: https://kubernetes.default.svc
+
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+
+  namespaceResourceWhitelist:
+    - group: "*"
+      kind: "*"
