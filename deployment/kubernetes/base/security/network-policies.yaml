@@ -1,4 +1,5 @@
 
+# 1. Allow Backend to communicate with PostgreSQL and Redis
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -7,31 +8,27 @@ spec:
   podSelector:
     matchLabels:
       app.kubernetes.io/name: backend
-      environment: dev
   policyTypes:
     - Egress
   egress:
-    # Backend -> PostgreSQL
     - to:
         - podSelector:
             matchLabels:
               app.kubernetes.io/name: postgres
-              environment: dev
       ports:
         - protocol: TCP
           port: 5432
 
-    # Backend -> Redis
     - to:
         - podSelector:
             matchLabels:
               app.kubernetes.io/name: redis
-              environment: dev
       ports:
         - protocol: TCP
           port: 6379
 
 ---
+# 2. Allow Ingress NGINX to communicate with Frontend
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -52,6 +49,7 @@ spec:
           port: 8080
 
 ---
+# 3. Allow Frontend to communicate with Backend
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -72,6 +70,28 @@ spec:
           port: 8000
 
 ---
+# 4. Allow Frontend outbound connections to Backend
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-frontend-egress-to-backend
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: frontend
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: backend
+      ports:
+        - protocol: TCP
+          port: 8000
+
+---
+# 5. Allow only Backend to communicate with PostgreSQL
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -90,3 +110,24 @@ spec:
       ports:
         - protocol: TCP
           port: 5432
+
+---
+# 6. Allow only Backend to communicate with Redis
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-backend-to-redis
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: redis
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: backend
+      ports:
+        - protocol: TCP
+          port: 6379

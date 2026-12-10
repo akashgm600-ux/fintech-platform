@@ -4,6 +4,10 @@ kind: Application
 metadata:
   name: fintech-dev
   namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: fintech-platform
+    environment: dev
+
 spec:
   project: fintech-project
 
@@ -15,6 +19,8 @@ spec:
   destination:
     server: https://kubernetes.default.svc
     namespace: fintech-dev
+
+  revisionHistoryLimit: 10
 
   syncPolicy:
     automated:

@@ -4,6 +4,10 @@ kind: Application
 metadata:
   name: fintech-qa
   namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: fintech-platform
+    environment: qa
+
 spec:
   project: fintech-project
 
@@ -16,6 +20,9 @@ spec:
     server: https://kubernetes.default.svc
     namespace: fintech-qa
 
+  revisionHistoryLimit: 10
+
   syncPolicy:
     syncOptions:
       - CreateNamespace=true
+      - PruneLast=true

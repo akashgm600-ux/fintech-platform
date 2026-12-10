@@ -19,7 +19,7 @@ spec:
       labels:
         app.kubernetes.io/name: postgres
         app.kubernetes.io/part-of: fintech-platform
-        environment: dev
+        
     spec:
       automountServiceAccountToken: false
       containers:

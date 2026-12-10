@@ -4,6 +4,7 @@ kind: Application
 metadata:
   name: fintech-root
   namespace: argocd
+
 spec:
   project: default
 
@@ -16,4 +17,14 @@ spec:
     server: https://kubernetes.default.svc
     namespace: argocd
 
-  syncPolicy: {}
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m

@@ -9,6 +9,15 @@ resources:
   - namespace.yaml
   - resource-quota.yaml
 
+images:
+  - name: fintech-backend
+    newName: public.ecr.aws/e1f6u2p1/fintech-platform-api
+    newTag: backend-008dcf12006d
+
+  - name: fintech-frontend
+    newName: public.ecr.aws/e1f6u2p1/fintech-platform-api
+    newTag: frontend-008dcf12006d
+
 replicas:
   - name: backend
     count: 3
@@ -19,8 +28,11 @@ replicas:
   - name: postgres
     count: 1
 
-commonLabels:
-  environment: prod
+labels:
+  - pairs:
+      environment: prod
+    includeSelectors: false
+    includeTemplates: true
 
 patches:
   - path: ingress-patch.yaml

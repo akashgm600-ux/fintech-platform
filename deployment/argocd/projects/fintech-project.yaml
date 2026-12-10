@@ -4,6 +4,7 @@ kind: AppProject
 metadata:
   name: fintech-project
   namespace: argocd
+
 spec:
   description: FinTech Platform GitOps Project
 
@@ -13,8 +14,10 @@ spec:
   destinations:
     - namespace: fintech-dev
       server: https://kubernetes.default.svc
+
     - namespace: fintech-qa
       server: https://kubernetes.default.svc
+
     - namespace: fintech-prod
       server: https://kubernetes.default.svc
 
@@ -23,5 +26,26 @@ spec:
       kind: Namespace
 
   namespaceResourceWhitelist:
-    - group: "*"
-      kind: "*"
+    # Core resources
+    - group: ""
+      kind: PersistentVolumeClaim
+    - group: ""
+      kind: Service
+    - group: ""
+      kind: ServiceAccount
+    - group: ""
+      kind: ResourceQuota
+    - group: ""
+      kind: LimitRange
+
+    # Workloads
+    - group: apps
+      kind: Deployment
+    - group: apps
+      kind: StatefulSet
+
+    # Networking
+    - group: networking.k8s.io
+      kind: Ingress
+    - group: networking.k8s.io
+      kind: NetworkPolicy

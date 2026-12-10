@@ -1,4 +1,3 @@
-
 pipeline {
 
     agent any
@@ -28,12 +27,13 @@ pipeline {
         ECR_REGISTRY = 'public.ecr.aws'
 
         ECR_REPOSITORY = 'public.ecr.aws/e1f6u2p1/fintech-platform-api'
+
+        GITOPS_ONLY_COMMIT = 'false'
     }
 
     stages {
 
         // 1. CHECKOUT
-
         stage('Checkout') {
             steps {
                 echo 'Checking out source code...'
@@ -47,12 +47,10 @@ pipeline {
         }
 
         // 2. SOURCE IDENTIFICATION
-
         stage('Identify Source Version') {
             steps {
+                echo 'Identifying source version...'
 
-                echo 'starting identifying...'
-                
                 script {
                     env.GIT_COMMIT_SHA = sh(
                         script: 'git rev-parse HEAD',
@@ -62,7 +60,6 @@ pipeline {
                     env.IMAGE_TAG = env.GIT_COMMIT_SHA.take(12)
 
                     env.BACKEND_IMAGE = "${env.APP_NAME}-backend:${env.IMAGE_TAG}"
-
                     env.FRONTEND_IMAGE = "${env.APP_NAME}-frontend:${env.IMAGE_TAG}"
                 }
 
@@ -72,9 +69,44 @@ pipeline {
             }
         }
 
-        // 3. PREFLIGHT VALIDATION
+        // 3. DETECT GITOPS-ONLY COMMITS BEFORE RUNNING CI
+        stage('Detect GitOps-only commit') {
+            steps {
+                script {
+                    def previousCommit =
+                        env.GIT_PREVIOUS_SUCCESSFUL_COMMIT?.trim()
 
+                    if (previousCommit) {
+                        def changedFiles = sh(
+                            script: "git diff --name-only ${previousCommit} HEAD",
+                            returnStdout: true
+                        ).trim()
+
+                        def files = changedFiles
+                            ? changedFiles.readLines()
+                            : []
+
+                        def gitOpsOnly = !files.isEmpty() &&
+                            files.every {
+                                it.startsWith('deployment/')
+                            }
+
+                        env.GITOPS_ONLY_COMMIT =
+                            gitOpsOnly ? 'true' : 'false'
+                    } else {
+                        env.GITOPS_ONLY_COMMIT = 'false'
+                    }
+
+                    echo "GitOps-only commit: ${env.GITOPS_ONLY_COMMIT}"
+                }
+            }
+        }
+
+        // 4. PREFLIGHT VALIDATION
         stage('Preflight Validation') {
+            when {
+                expression { env.GITOPS_ONLY_COMMIT != 'true' }
+            }
             steps {
                 echo 'Validating CI environment...'
 
@@ -104,13 +136,14 @@ pipeline {
             }
         }
 
-        // 4. BACKEND UNIT TESTS
-
+        // 5. BACKEND UNIT TESTS
         stage('Backend Unit Tests') {
+            when {
+                expression { env.GITOPS_ONLY_COMMIT != 'true' }
+            }
             steps {
                 echo 'Running backend unit tests...'
 
-               
                 sh '''
                     set -eu
 
@@ -141,7 +174,6 @@ pipeline {
                     '
                 '''
             }
-
             post {
                 always {
                     junit(
@@ -152,8 +184,7 @@ pipeline {
             }
         }
 
-        // 5. SONARQUBE ANALYSIS
-
+        // 6. SONARQUBE CODE ANALYSIS - INTENTIONALLY DISABLED FOR NOW
         stage('SonarQube Code Analysis') {
             when {
                 expression { false }
@@ -180,8 +211,7 @@ pipeline {
             }
         }
 
-        // 6. SONARQUBE QUALITY GATE
-
+        // 7. SONARQUBE QUALITY GATE - INTENTIONALLY DISABLED FOR NOW
         stage('SonarQube Quality Gate') {
             when {
                 expression { false }
@@ -195,10 +225,11 @@ pipeline {
             }
         }
 
-
-        // 7. TRIVY FILESYSTEM SCAN
-
+        // 8. TRIVY FILESYSTEM SECURITY SCAN
         stage('Trivy Filesystem Security Scan') {
+            when {
+                expression { env.GITOPS_ONLY_COMMIT != 'true' }
+            }
             steps {
                 echo 'Scanning source code and dependencies...'
 
@@ -220,9 +251,11 @@ pipeline {
             }
         }
 
-        // 8. DOCKER IMAGE BUILD
-
+        // 9. DOCKER IMAGE BUILD
         stage('Docker Image Build') {
+            when {
+                expression { env.GITOPS_ONLY_COMMIT != 'true' }
+            }
             steps {
                 echo 'Building backend and frontend images...'
 
@@ -245,9 +278,11 @@ pipeline {
             }
         }
 
-        // 9. TRIVY IMAGE SCAN
-
+        // 10. TRIVY CONTAINER IMAGE SCAN
         stage('Trivy Container Image Scan') {
+            when {
+                expression { env.GITOPS_ONLY_COMMIT != 'true' }
+            }
             steps {
                 echo 'Scanning backend and frontend images...'
 
@@ -305,9 +340,11 @@ pipeline {
             }
         }
 
-        // 10. INTEGRATION TESTING
-
+        // 11. DOCKER COMPOSE INTEGRATION TEST
         stage('Docker Compose Integration Test') {
+            when {
+                expression { env.GITOPS_ONLY_COMMIT != 'true' }
+            }
             steps {
                 echo 'Validating Compose configuration...'
 
@@ -382,14 +419,16 @@ pipeline {
             }
         }
 
-        // 11. PUSH TO AWS ECR
-
+        // 12. PUSH VERSIONED IMAGES TO AWS ECR (MAIN BRANCH ONLY)
         stage('Push to AWS ECR') {
             when {
                 expression {
-                    env.BRANCH_NAME == 'main' ||
-                    env.GIT_BRANCH == 'main' ||
-                    env.GIT_BRANCH == 'origin/main'
+                    env.GITOPS_ONLY_COMMIT != 'true' &&
+                    (
+                        env.BRANCH_NAME == 'main' ||
+                        env.GIT_BRANCH == 'main' ||
+                        env.GIT_BRANCH == 'origin/main'
+                    )
                 }
             }
             steps {
@@ -427,21 +466,105 @@ pipeline {
             }
         }
 
-        // 12. BUILD SUMMARY
+        // 13. UPDATE DEV GITOPS MANIFEST AFTER SUCCESSFUL ECR PUSH
+        stage('Update GitOps Manifest') {
+            when {
+                expression {
+                    env.GITOPS_ONLY_COMMIT != 'true' &&
+                    (
+                        env.BRANCH_NAME == 'main' ||
+                        env.GIT_BRANCH == 'main' ||
+                        env.GIT_BRANCH == 'origin/main'
+                    )
+                }
+            }
+            steps {
+                echo 'Updating Dev Kustomize image tags...'
 
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: 'github-write-token',
+                        usernameVariable: 'GITHUB_USERNAME',
+                        passwordVariable: 'GITHUB_TOKEN'
+                    )
+                ]) {
+                    sh '''
+                        set -eu
+
+                        MANIFEST="deployment/kubernetes/overlays/dev/kustomization.yaml"
+
+                        test -f "$MANIFEST"
+
+                        sed -i -E \
+                            "s|newTag: backend-[^[:space:]]+|newTag: backend-${IMAGE_TAG}|" \
+                            "$MANIFEST"
+
+                        sed -i -E \
+                            "s|newTag: frontend-[^[:space:]]+|newTag: frontend-${IMAGE_TAG}|" \
+                            "$MANIFEST"
+
+                        echo "Updated GitOps manifest:"
+                        git diff -- "$MANIFEST"
+
+                        if git diff --quiet -- "$MANIFEST"; then
+                            echo "No GitOps manifest changes required."
+                            exit 0
+                        fi
+
+                        git config user.name "Jenkins CI"
+                        git config user.email "jenkins-bot@users.noreply.github.com"
+
+                        git add "$MANIFEST"
+                        git commit -m "chore(gitops): update Dev images to ${IMAGE_TAG}"
+
+                        git remote set-url origin \
+                            "https://github.com/akashgm600-ux/fintech-platform.git"
+
+                        ASKPASS_SCRIPT="$(mktemp)"
+                        trap 'rm -f "$ASKPASS_SCRIPT"' EXIT
+
+                        cat > "$ASKPASS_SCRIPT" <<'ASKPASS'
+#!/bin/sh
+case "$1" in
+    *Username*) printf '%s\n' "$GITHUB_USERNAME" ;;
+    *Password*) printf '%s\n' "$GITHUB_TOKEN" ;;
+    *) exit 1 ;;
+esac
+ASKPASS
+
+                        chmod 700 "$ASKPASS_SCRIPT"
+
+                        GIT_ASKPASS="$ASKPASS_SCRIPT" \
+                        GIT_TERMINAL_PROMPT=0 \
+                        git push origin HEAD:refs/heads/main
+
+                        echo "GitOps manifest pushed to GitHub successfully."
+                    '''
+                }
+            }
+        }
+
+        // 14. BUILD SUMMARY
         stage('Build Summary') {
             steps {
-                echo 'CI pipeline completed successfully.'
-
-                echo "Application: ${env.APP_NAME}"
-                echo "Git commit: ${env.GIT_COMMIT_SHA}"
-                echo "Backend image: ${env.BACKEND_IMAGE}"
-                echo "Frontend image: ${env.FRONTEND_IMAGE}"
-
                 script {
-                    if (env.BRANCH_NAME == 'main' || env.GIT_BRANCH == 'main' || env.GIT_BRANCH == 'origin/main') {
-                        echo "ECR backend tags: ${env.ECR_REPOSITORY}:backend-${env.IMAGE_TAG}, ${env.ECR_REPOSITORY}:backend-latest"
-                        echo "ECR frontend tags: ${env.ECR_REPOSITORY}:frontend-${env.IMAGE_TAG}, ${env.ECR_REPOSITORY}:frontend-latest"
+                    if (env.GITOPS_ONLY_COMMIT == 'true') {
+                        echo 'GitOps-only commit detected. CI stages skipped.'
+                    } else {
+                        echo 'CI pipeline completed successfully.'
+                    }
+
+                    echo "Application: ${env.APP_NAME}"
+                    echo "Git commit: ${env.GIT_COMMIT_SHA}"
+
+                    if (env.GITOPS_ONLY_COMMIT != 'true' &&
+                        (env.BRANCH_NAME == 'main' ||
+                        env.GIT_BRANCH == 'main' ||
+                        env.GIT_BRANCH == 'origin/main')) {
+
+                        echo "Backend ECR: ${env.ECR_REPOSITORY}:backend-${env.IMAGE_TAG}"
+                        echo "Frontend ECR: ${env.ECR_REPOSITORY}:frontend-${env.IMAGE_TAG}"
+                        echo 'Dev GitOps manifest updated.'
                     }
                 }
             }
@@ -449,27 +572,21 @@ pipeline {
     }
 
     // POST BUILD ACTIONS
-
     post {
-
         success {
-            echo 'SUCCESS: All CI and security gates passed.'
+            echo 'SUCCESS: Pipeline completed successfully.'
         }
 
         failure {
-            echo 'FAILURE: CI pipeline failed. Check the failed stage.'
+            echo 'FAILURE: Pipeline failed. Check the failed stage.'
         }
 
         always {
-
             echo 'Collecting diagnostic information...'
 
             script {
-
-                if (fileExists('docker-compose.yml')) {
-
+                if (env.GITOPS_ONLY_COMMIT != 'true' && fileExists('docker-compose.yml')) {
                     if (currentBuild.currentResult != 'SUCCESS') {
-
                         sh(
                             script: '''
                                 docker compose \

@@ -1,1 +1,15 @@
-.git\n.env\n.venv\nvenv\n__pycache__\n.pytest_cache\nnode_modules\ndist\n
+
+.git
+.env
+.env.*
+!.env.example
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+node_modules/
+dist/
+test-results/
+trivy-*-report.json
+.vscode/
