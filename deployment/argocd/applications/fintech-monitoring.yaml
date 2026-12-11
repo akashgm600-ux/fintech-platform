@@ -1,0 +1,35 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: fintech-monitoring
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: fintech-platform
+    environment: monitoring
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: fintech-monitoring
+  sources:
+    - repoURL: https://prometheus-community.github.io/helm-charts
+      chart: kube-prometheus-stack
+      targetRevision: 72.6.2
+      helm:
+        releaseName: fintech-monitoring
+        valueFiles:
+          - $values/deployment/observability/kube-prometheus-stack-values.yaml
+    - repoURL: https://github.com/akashgm600-ux/fintech-platform.git
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  revisionHistoryLimit: 5
+  syncPolicy:
+    automated:
+      selfHeal: true
+      prune: false
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+      - SkipDryRunOnMissingResource=true

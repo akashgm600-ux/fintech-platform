@@ -1,0 +1,198 @@
+crds:
+  enabled: true
+
+defaultRules:
+  create: true
+  rules:
+    etcd: false
+    kubeControllerManager: false
+    kubeScheduler: false
+    kubeProxy: false
+
+kubeEtcd:
+  enabled: false
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeProxy:
+  enabled: false
+
+prometheusOperator:
+  enabled: true
+  resources:
+    requests:
+      cpu: 50m
+      memory: 100Mi
+    limits:
+      cpu: 200m
+      memory: 256Mi
+
+prometheus:
+  enabled: true
+  prometheusSpec:
+    replicas: 1
+    retention: 5d
+    retentionSize: "3GB"
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          accessModes: ["ReadWriteOnce"]
+          resources:
+            requests:
+              storage: 8Gi
+    scrapeInterval: 30s
+    evaluationInterval: 30s
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    serviceMonitorNamespaceSelector: {}
+    podMonitorNamespaceSelector: {}
+    externalLabels:
+      cluster: fintech-gitops
+    resources:
+      requests:
+        cpu: 150m
+        memory: 384Mi
+      limits:
+        cpu: 500m
+        memory: 768Mi
+
+additionalPrometheusRulesMap:
+  fintech-platform:
+    groups:
+      - name: fintech-api
+        rules:
+          - alert: FintechBackendUnavailable
+            expr: min_over_time(up{namespace=~"fintech-(dev|qa|prod)",service="backend"}[5m]) == 0
+            for: 2m
+            labels:
+              severity: critical
+              team: fintech-platform
+            annotations:
+              summary: FinTech backend is unavailable
+              description: Prometheus has been unable to scrape a backend target in {{ $labels.namespace }} for at least two minutes.
+          - alert: FintechApiHighServerErrorRate
+            expr: (sum by (namespace) (rate(http_requests_total{namespace=~"fintech-(dev|qa|prod)",handler=~"/api/.*",status="5xx"}[5m])) / clamp_min(sum by (namespace) (rate(http_requests_total{namespace=~"fintech-(dev|qa|prod)",handler=~"/api/.*"}[5m])), 0.001)) > 0.05
+            for: 5m
+            labels:
+              severity: warning
+              team: fintech-platform
+            annotations:
+              summary: FinTech API server error rate is above 5%
+              description: More than 5% of API requests returned 5xx responses in {{ $labels.namespace }} over the last five minutes.
+          - alert: FintechApiHighP95Latency
+            expr: histogram_quantile(0.95, sum by (namespace, le) (rate(http_request_duration_highr_seconds_bucket{namespace=~"fintech-(dev|qa|prod)"}[5m]))) > 2
+            for: 10m
+            labels:
+              severity: warning
+              team: fintech-platform
+            annotations:
+              summary: FinTech API p95 latency is above two seconds
+              description: The 95th percentile request latency in {{ $labels.namespace }} has exceeded two seconds for ten minutes.
+          - alert: FintechBackendContainerRestarting
+            expr: increase(kube_pod_container_status_restarts_total{namespace=~"fintech-(dev|qa|prod)",container="backend"}[15m]) >= 3
+            for: 2m
+            labels:
+              severity: warning
+              team: fintech-platform
+            annotations:
+              summary: FinTech backend container is restarting
+              description: Backend container {{ $labels.pod }} in {{ $labels.namespace }} restarted at least three times in the last 15 minutes.
+          - alert: FintechBackendCrashLooping
+            expr: kube_pod_container_status_waiting_reason{namespace=~"fintech-(dev|qa|prod)",container="backend",reason="CrashLoopBackOff"} == 1
+            for: 5m
+            labels:
+              severity: critical
+              team: fintech-platform
+            annotations:
+              summary: FinTech backend is in CrashLoopBackOff
+              description: Backend container {{ $labels.pod }} in {{ $labels.namespace }} has been crash looping for five minutes.
+
+alertmanager:
+  enabled: true
+  alertmanagerSpec:
+    replicas: 1
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 200m
+        memory: 128Mi
+grafana:
+  enabled: true
+  admin:
+    existingSecret: grafana-admin-credentials
+    userKey: admin-user
+    passwordKey: admin-password
+  service:
+    type: ClusterIP
+  persistence:
+    enabled: false
+  additionalDataSources:
+    - name: Loki
+      uid: loki
+      type: loki
+      access: proxy
+      url: http://loki-gateway.monitoring.svc.cluster.local
+      isDefault: false
+      jsonData:
+        maxLines: 1000
+        derivedFields:
+          - name: TraceID
+            matcherRegex: '"trace_id"\s*:\s*"([0-9a-f]{32})"'
+            datasourceUid: tempo
+            url: '$${__value.raw}'
+            urlDisplayLabel: View trace
+    - name: Tempo
+      uid: tempo
+      type: tempo
+      access: proxy
+      url: http://tempo.monitoring.svc.cluster.local:3200
+      isDefault: false
+      jsonData:
+        nodeGraph:
+          enabled: true
+        search:
+          hide: false
+        tracesToLogsV2:
+          datasourceUid: loki
+          spanStartTimeShift: -1m
+          spanEndTimeShift: 1m
+          filterByTraceID: false
+          filterBySpanID: false
+          customQuery: true
+          query: '{cluster="fintech-gitops", app="backend"} | json | trace_id="$${__trace.traceId}"'
+  sidecar:
+    dashboards:
+      enabled: true
+      label: grafana_dashboard
+      labelValue: "1"
+      searchNamespace: ALL
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 200m
+      memory: 256Mi
+
+kube-state-metrics:
+  enabled: true
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 150m
+      memory: 128Mi
+
+prometheus-node-exporter:
+  enabled: true
+  resources:
+    requests:
+      cpu: 25m
+      memory: 32Mi
+    limits:
+      cpu: 100m
+      memory: 64Mi
